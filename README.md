@@ -1,60 +1,60 @@
 # Grupo E · Canal de Escuta
 
-Protótipo navegável responsivo, sem backend ou persistência. Não recebe denúncias reais. Casos, protocolos e respostas são demonstrações. O painel do RH exige login e permissão administrativa, mesmo nesta demonstração.
+Portal em homologação. Use apenas dados fictícios até concluir a apuração, notificações, anexos, MFA e revisão operacional. A área pública anônima continua uma simulação, sem gravação. A área autenticada permite registrar chamados identificados no Supabase e consultar somente os próprios.
 
-## Executar
+## Desenvolvimento e Vercel
 
-Node.js 22 ou superior. Sem dependências de instalação.
+Node 24. `npm run dev`, porta 3000 (ou PORT). `npm run check`, `npm test` e `npm run build`. Na Vercel: Framework Other, raiz do repositório, build `npm run build`, saída `dist`. As funções `api/*.mjs` executam exclusivamente no servidor. O build estático contém apenas arquivos públicos e assets.
 
-```sh
-npm run dev
+Configure no servidor/Vercel `SUPABASE_URL=https://njzmvfiipsjfidamxhfq.supabase.co` e `SUPABASE_SECRET_KEY` (ou a chave legada `SUPABASE_SERVICE_ROLE_KEY`). Nunca coloque chaves no frontend. No Codex, o destino permitido deve incluir `njzmvfiipsjfidamxhfq.supabase.co`. `npm run db:check` verifica a tabela sem ler relatos.
+
+## Migrações obrigatórias
+
+No SQL Editor do Supabase, execute em ordem, uma única vez:
+1. `supabase/migrations/202611300001_escuta.sql` — tabelas iniciais (não repetir se já existem).
+2. `supabase/migrations/202611300002_case_ownership.sql` — propriedade de chamados, índice e política de isolamento.
+
+As migrações não atribuem registros antigos a usuários. Casos antigos e anônimos permanecem com reporter_id nulo. Não inferir propriedade pelo nome ou e-mail. A segunda migração foi preparada, mas não aplicada pelo agente; a verificação remota de reporter_id ainda não passou.
+
+## Primeiro administrador, sem e-mail pessoal
+
+Opção automatizada: configure temporariamente `ESCUTA_ADMIN_USERNAME` (ex.: `administrador`) e `ESCUTA_ADMIN_PASSWORD` nas variáveis seguras do ambiente. Execute `npm run admin:create` com a chave do Supabase disponível. O comando cria uma nova conta administrativa e não altera contas existentes. Remova essas duas variáveis depois. A senha deve ter 12 a 128 caracteres e ser trocada no primeiro acesso.
+
+Opção pelo painel Supabase:
+1. Em Authentication → Users, crie uma conta confirmada usando `administrador@users.escuta.invalid` e uma senha temporária forte. Esse endereço é um identificador interno; não envie e-mails de convite ou recuperação a ele.
+2. No SQL Editor, execute, ajustando o usuário escolhido nos dois campos:
+
+```sql
+update auth.users
+set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb)
+  || '{"username":"administrador","role":"admin","must_change_password":true,"disabled":false}'::jsonb
+where email = 'administrador@users.escuta.invalid'
+returning id;
 ```
 
-Servidor na porta 3000, ou na variável PORT. `npm run check` verifica a sintaxe.
+3. Entre no portal com `administrador` e a senha temporária. Troque a senha, entre novamente e escolha **Gerenciar usuários**.
 
-## Fluxos
+O endereço interno deve corresponder exatamente ao nome de usuário + `@users.escuta.invalid`. Contas antigas baseadas em e-mail real precisam de migração administrativa explícita; o login antigo por e-mail foi desativado. Não existe cadastro público nem senha padrão. Não use user_metadata para conceder permissões.
 
-- Início: identidade vinho, creme e amarelo, formas com profundidade em CSS e movimento reduzido respeitado.
-- Registrar: anonimato/identificação fictícia, unidade, relato, indicação de conflito com RH, revisão e conclusão simulada.
-- Acompanhar: DEMO-2026 / ESCUTA, histórico e resposta simulada.
-- RH: busca, filtro e detalhes de quatro casos fictícios.
+## Contas e autorização
 
-As fontes são carregadas do Google Fonts, com fallback local. Nenhum texto de formulário é enviado ou persistido. Recarregar a página perde o estado.
+- Usuários: 3 a 40 caracteres minúsculos (letras, números, ponto, hífen, sublinhado).
+- Perfis: collaborator, rh, independent, admin.
+- Administrador cria contas, redefine senha temporária e desativa outras contas. Não pode desativar ou redefinir a própria conta por esses atalhos. A própria senha tem tela separada.
+- Criar contas não concede acesso global aos chamados. Em **Meus chamados**, todos os perfis recebem apenas registros com reporter_id igual ao ID validado pelo Supabase.
+- O servidor ignora qualquer reporter_id enviado no cadastro. Detalhes usam simultaneamente ID do chamado e ID do usuário; chamado de outro usuário retorna 404.
+- Senhas temporárias bloqueiam outras operações até a troca. Contas desativadas são bloqueadas pelo servidor, inclusive com cookie antigo.
+- Cookies HttpOnly, SameSite=Strict e Secure em produção, sem token no localStorage. Credenciais não retornam ao navegador. A sessão dura até uma hora, sem renovação automática.
+- RLS permanece habilitado; anon/authenticated não têm acesso direto às tabelas. As consultas pelo servidor usam chave administrativa e filtro obrigatório de propriedade. A política adicional reforça o isolamento se futuramente forem concedidos privilégios de leitura.
+- RH possui ainda um painel separado com casos fictícios. O acesso de investigadores a casos reais por atribuição e declaração de conflito não está implementado. Chamados com conflito ficam registrados, mas não são automaticamente notificados ou distribuídos.
+- Relatos anônimos continuam no fluxo demonstrativo, não são associados à conta nem aparecem em Meus chamados. O acompanhamento público DEMO-2026/ESCUTA nunca consulta relatos reais.
 
-## Antes de produção
+## Validação e limites
 
-Implementar backend, banco e armazenamento privado; autenticação multifator; autorização por caso no servidor; rota independente de conflitos; chaves de acompanhamento seguras; notificações; prazos e calendários; auditoria; verificação de anexos; retenção e backups. Definir responsável independente e substituto. Revisar acessibilidade, privacidade e segurança. O protótipo não implementa esses controles.
+Testes com respostas simuladas verificam acesso anônimo, sessão inválida, perfis, troca obrigatória, propriedade, IDs de outros usuários, criação de contas e tentativa de forjar o dono. A conexão com a tabela inicial do Supabase foi verificada; falta aplicar a migração de propriedade e validar de ponta a ponta com contas de homologação. Não declarar pronto para denúncias reais antes disso e da conclusão do fluxo operacional.
 
-## Supabase (integração preparada, ainda não ativada)
+Logout apaga o cookie local; tokens copiados permanecem sujeitos à validade do Supabase. Desativação e exigência de troca são verificadas a cada requisição do portal. Administradores das credenciais do Supabase têm poderes sobre banco/contas e devem ser restritos a pessoal autorizado. Mantenha os limites de tentativas do Supabase Auth habilitados.
 
-Projeto: `https://njzmvfiipsjfidamxhfq.supabase.co`.
+## Design
 
-1. Revisar e executar `supabase/migrations/202611300001_escuta.sql` no SQL Editor do projeto. A migração é transacional, não remove tabelas existentes e falha se os nomes já existirem. A execução ainda não foi realizada por este projeto.
-2. Configurar `SUPABASE_SECRET_KEY` (ou a chave legada `SUPABASE_SERVICE_ROLE_KEY`) somente nas variáveis seguras do servidor. Para desenvolvimento local, `.env` é ignorado pelo Git; consultar `.env.example`.
-3. Executar `npm run db:check`. O comando verifica a tabela sem retornar registros e não imprime credenciais.
-
-RLS está habilitado sem políticas públicas e privilégios `anon`/`authenticated` revogados nas novas tabelas. A chave administrativa contorna RLS: não pode ser exposta ao navegador. Antes de ativar dados reais, implementar e testar endpoints com autenticação/autorização por caso, separação de conflitos, hash de chave de acompanhamento e limites contra abuso. O formulário e o painel permanecem demonstrativos; não estão conectados ao banco.
-
-## Vercel
-
-Importar este repositório com Root Directory na raiz, Framework Preset **Other**, Build Command `npm run build` e Output Directory `dist`. O `vercel.json` registra esses valores. O build copia somente HTML, CSS e JavaScript público; arquivos `.env`, bibliotecas administrativas e migrações não entram na publicação. O `server.mjs` é apenas o servidor de desenvolvimento local. Não selecionar `app.js` como entrada de uma função Node: esse arquivo é código de navegador.
-
-Após atualizar o GitHub, refazer o deploy do último commit. Esta publicação continua sendo do protótipo; existe uma função de autenticação, mas nenhum endpoint de denúncias reais. Credenciais do ambiente Codex não são automaticamente transferidas à Vercel. Futuras funções deverão receber a chave nas variáveis seguras da Vercel, sem prefixo público.
-
-No ambiente gerenciado, liberar o hostname `njzmvfiipsjfidamxhfq.supabase.co` e vincular a chave a esse destino HTTPS. `supabase.com` é outro domínio e não cobre a API do projeto. A verificação usa o proxy do ambiente com Node 24.
-
-## Elementos visuais
-
-`assets/grupo-e-logo.png`: símbolo oficial obtido do site de referência do Grupo E (`/images/Logo-PNG.png`). `assets/acolhimento.svg`: ilustração vetorial original de abraço, mãos e conversa com gradientes e sombras para efeito de volume; não é um modelo 3D interativo. Ambos são incluídos no build estático, sem dependência de hotlink.
-
-## Login obrigatório do RH
-
-A área `#rh` agora exige e-mail e senha via Supabase Auth. A função Vercel `api/rh.mjs` valida o token com `/auth/v1/user` e exige `app_metadata.role = "rh"` antes de retornar os casos demonstrativos. Um usuário cadastrado sem essa permissão não acessa o painel. Os casos não são mais incluídos no JavaScript público. Sessão em cookie HttpOnly, SameSite=Strict e Secure na produção, com duração máxima de uma hora; sem persistir senha ou token no localStorage. Não há cadastro público ou senha padrão.
-
-Configuração necessária na Vercel:
-- `SUPABASE_URL=https://njzmvfiipsjfidamxhfq.supabase.co`
-- `SUPABASE_SECRET_KEY` (ou `SUPABASE_SERVICE_ROLE_KEY`), apenas no servidor.
-- Criar o usuário autorizado no Supabase Authentication e atribuir `app_metadata.role` com valor `rh` por ferramenta administrativa. Não usar `user_metadata`: esse campo pode ser alterado pelo próprio usuário. Não atribuir essa permissão a todos os cadastros.
-- Manter limites de tentativas do Supabase Auth configurados. MFA e permissões por caso continuam pendentes antes de ativar dados reais.
-
-O endpoint fecha o acesso se a configuração não existir. Logout apaga o cookie deste navegador; tokens eventualmente copiados permanecem sujeitos à validade e às políticas do Supabase. O painel ainda contém apenas demonstrações. A conexão real de contas precisa ser validada com um usuário autorizado após configuração no ambiente de deploy. Executar `npm test` para os testes de autorização com respostas simuladas do Supabase.
+Símbolo oficial obtido do site do Grupo E em `/images/Logo-PNG.png`. Ilustração original em SVG com volumes de abraço, mãos e conversa, animação suave e suporte a movimento reduzido. Assets são incluídos no build, sem hotlink.

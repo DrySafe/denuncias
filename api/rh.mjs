@@ -20,19 +20,9 @@ export function createHandler({fetchImpl=fetch,env=process.env}={}) {
   const base=env.SUPABASE_URL||'https://njzmvfiipsjfidamxhfq.supabase.co';
   const auth=async(path,options={})=>fetchImpl(new URL(path,base),{...options,headers:{apikey:key,...options.headers},redirect:'error',signal:AbortSignal.timeout(10000)});
   // app_metadata é controlado somente pelo administrador, nunca pelo cadastro público.
-  const allowed=user=>user?.app_metadata?.role==='rh';
+  const allowed=user=>user?.app_metadata?.role==='rh'&&!user.app_metadata.disabled&&!user.app_metadata.must_change_password;
   try{
-   if(action==='login'&&req.method==='POST'){
-    let body=req.body;
-    if(!body){let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>8192)return send(413,{error:'Requisição muito grande.'});}try{body=JSON.parse(raw);}catch{return send(400,{error:'Dados inválidos.'});}}
-    if(typeof body.email!=='string'||typeof body.password!=='string'||body.email.length>320||body.password.length>1024)return send(400,{error:'Informe e-mail e senha.'});
-    const response=await auth('/auth/v1/token?grant_type=password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:body.email,password:body.password})});
-    if(!response.ok)return send(response.status===429?429:401,{error:response.status===429?'Muitas tentativas. Aguarde antes de tentar novamente.':'E-mail ou senha inválidos, ou acesso não autorizado.'});
-    const session=await response.json();
-    if(!allowed(session.user)||!session.access_token)return send(403,{error:'E-mail ou senha inválidos, ou acesso não autorizado.'});
-    cookie(session.access_token,Math.min(Number(session.expires_in)||3600,3600));
-    return send(200,{ok:true});
-   }
+   if(action==='login')return send(405,{error:'Utilize o login por usuário.'});
    if(action!=='session'||req.method!=='GET')return send(405,{error:'Método não permitido.'});
    const token=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookieName+'='))?.slice(cookieName.length+1);
    if(!token)return send(401,{error:'Entre para acessar a área do RH.'});
