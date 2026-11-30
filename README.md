@@ -34,3 +34,11 @@ Projeto: `https://njzmvfiipsjfidamxhfq.supabase.co`.
 3. Executar `npm run db:check`. O comando verifica a tabela sem retornar registros e não imprime credenciais.
 
 RLS está habilitado sem políticas públicas e privilégios `anon`/`authenticated` revogados nas novas tabelas. A chave administrativa contorna RLS: não pode ser exposta ao navegador. Antes de ativar dados reais, implementar e testar endpoints com autenticação/autorização por caso, separação de conflitos, hash de chave de acompanhamento e limites contra abuso. O formulário e o painel permanecem demonstrativos; não estão conectados ao banco.
+
+## Vercel
+
+Importar este repositório com Root Directory na raiz, Framework Preset **Other**, Build Command `npm run build` e Output Directory `dist`. O `vercel.json` registra esses valores. O build copia somente HTML, CSS e JavaScript público; arquivos `.env`, bibliotecas administrativas e migrações não entram na publicação. O `server.mjs` é apenas o servidor de desenvolvimento local. Não selecionar `app.js` como entrada de uma função Node: esse arquivo é código de navegador.
+
+Após atualizar o GitHub, refazer o deploy do último commit. Esta publicação continua sendo do protótipo; não existe endpoint de banco publicado. Credenciais do ambiente Codex não são automaticamente transferidas à Vercel. Futuras funções deverão receber a chave nas variáveis seguras da Vercel, sem prefixo público.
+
+No ambiente gerenciado, liberar o hostname `njzmvfiipsjfidamxhfq.supabase.co` e vincular a chave a esse destino HTTPS. `supabase.com` é outro domínio e não cobre a API do projeto. A verificação usa o proxy do ambiente com Node 24.
