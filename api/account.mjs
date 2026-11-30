@@ -1,5 +1,5 @@
 import {randomUUID,randomBytes,createHash} from 'node:crypto';
-import {roles,usernameEmail,ownCasesPath} from '../lib/accounts.mjs';
+import {roles,usernameEmail,loginEmail,ownCasesPath} from '../lib/accounts.mjs';
 export function createHandler({fetchImpl=fetch,env=process.env}={}){return async(req,res)=>{
  res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type','application/json; charset=utf-8');
  const send=(code,data)=>{res.statusCode=code;res.end(JSON.stringify(data));};
@@ -27,7 +27,7 @@ export function createHandler({fetchImpl=fetch,env=process.env}={}){return async
  const passwordOK=p=>typeof p==='string'&&p.length>=12&&p.length<=128;
  try{
   if(action==='login'&&req.method==='POST'){
-   let email;try{email=usernameEmail(body.username);}catch{return send(400,{error:'Informe um usuário válido, em letras minúsculas.'});}
+   let email;try{email=loginEmail(body.username);}catch{return send(400,{error:'Informe o nome de usuário cadastrado (ex.: administrador). Use de 3 a 40 letras sem acentos, números, ponto, hífen ou sublinhado, sem espaços no meio.'});}
    if(typeof body.password!=='string'||body.password.length>128)return send(400,{error:'Informe a senha.'});
    const response=await call('/auth/v1/token?grant_type=password',{method:'POST',data:{email,password:body.password}});
    if(!response.ok)return send(response.status===429?429:401,{error:'Credenciais inválidas ou acesso indisponível. Aguarde antes de tentar novamente.'});

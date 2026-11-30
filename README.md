@@ -58,3 +58,5 @@ Logout apaga o cookie local; tokens copiados permanecem sujeitos à validade do 
 ## Design
 
 Símbolo oficial obtido do site do Grupo E em `/images/Logo-PNG.png`. Ilustração original em SVG com volumes de abraço, mãos e conversa, animação suave e suporte a movimento reduzido. Assets são incluídos no build, sem hotlink.
+
+No login, maiúsculas e espaços nas extremidades são normalizados. Também é aceito o identificador interno completo (ex.: `administrador@users.escuta.invalid`). A criação de usuários continua exigindo nomes minúsculos. E-mails de outros domínios não são aliases. A senha não é normalizada. Após mudanças de versão, confirme o commit de produção na Vercel; HTML e app.js devem ser revalidados pelo navegador.
