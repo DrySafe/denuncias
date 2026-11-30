@@ -25,7 +25,7 @@ export function createHandler({fetchImpl=fetch,env=process.env}={}){return async
   if(token)headers.Authorization=`Bearer ${token}`;else if(key.startsWith('eyJ'))headers.Authorization=`Bearer ${key}`;
   return fetchImpl(new URL(path,base),{method,headers,body:data?JSON.stringify(data):undefined,redirect:'error',signal:AbortSignal.timeout(10000)});
  };
- const passwordOK=p=>typeof p==='string'&&p.length>=12&&p.length<=128;
+ const passwordOK=p=>typeof p==='string'&&p.length>=6&&p.length<=128;
  try{
   if(action==='login'&&req.method==='POST'){
    let email;try{email=loginEmail(body.username);}catch{return send(400,{error:'Informe o nome de usuário cadastrado (ex.: administrador). Use de 3 a 40 letras sem acentos, números, ponto, hífen ou sublinhado, sem espaços no meio.'});}
@@ -50,7 +50,7 @@ export function createHandler({fetchImpl=fetch,env=process.env}={}){return async
   if(!roles.includes(meta.role)||meta.disabled){cookie('',0);return send(403,{error:'Acesso não autorizado.'});}
   if(action==='session'&&req.method==='GET')return send(200,{user:{username:meta.username||'',role:meta.role,mustChangePassword:!!meta.must_change_password}});
   if(action==='password'&&req.method==='POST'){
-   if(!passwordOK(body.password))return send(400,{error:'A senha deve ter entre 12 e 128 caracteres.'});
+   if(!passwordOK(body.password))return send(400,{error:'A senha deve ter entre 6 e 128 caracteres.'});
    // Usuário validado pelo Supabase; nunca aceita um ID enviado pelo navegador.
    const changed=await call(`/auth/v1/admin/users/${user.id}`,{method:'PUT',data:{password:body.password,app_metadata:{...meta,must_change_password:false}}});
    if(!changed.ok)return send(502,{error:'Não foi possível alterar a senha.'});
@@ -82,13 +82,13 @@ export function createHandler({fetchImpl=fetch,env=process.env}={}){return async
    }
    if(action==='create-user'&&req.method==='POST'){
     let email;try{email=usernameEmail(body.username);}catch(e){return send(400,{error:e.message});}
-    if(!roles.includes(body.role)||!passwordOK(body.password))return send(400,{error:'Escolha um perfil e senha temporária com pelo menos 12 caracteres.'});
+    if(!roles.includes(body.role)||!passwordOK(body.password))return send(400,{error:'Escolha um perfil e senha temporária com pelo menos 6 caracteres.'});
     const r=await call('/auth/v1/admin/users',{method:'POST',data:{email,password:body.password,email_confirm:true,app_metadata:{username:body.username,role:body.role,must_change_password:true,disabled:false}}});
     if(!r.ok)return send(409,{error:'Não foi possível criar a conta. Verifique se o usuário já existe e se a senha atende à política.'});return send(201,{ok:true});
    }
    if(['reset-user','disable-user'].includes(action)&&req.method==='POST'){
     if(typeof body.id!=='string'||! /^[0-9a-f-]{36}$/i.test(body.id)||body.id===user.id)return send(400,{error:'Selecione outra conta válida.'});
-    if(action==='reset-user'&&!passwordOK(body.password))return send(400,{error:'Use uma senha temporária com pelo menos 12 caracteres.'});
+    if(action==='reset-user'&&!passwordOK(body.password))return send(400,{error:'Use uma senha temporária com pelo menos 6 caracteres.'});
     const lookup=await call(`/auth/v1/admin/users/${body.id}`);if(!lookup.ok)return send(404,{error:'Conta não encontrada.'});const target=await lookup.json();
     if(!roles.includes(target.app_metadata?.role))return send(403,{error:'Conta fora do escopo do portal.'});
     const changes=action==='disable-user'?{ban_duration:'876000h',app_metadata:{...target.app_metadata,disabled:true}}:{password:body.password,app_metadata:{...target.app_metadata,must_change_password:true}};

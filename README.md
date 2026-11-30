@@ -18,7 +18,7 @@ As migrações não atribuem registros antigos a usuários. Casos antigos e anô
 
 ## Primeiro administrador, sem e-mail pessoal
 
-Opção automatizada: configure temporariamente `ESCUTA_ADMIN_USERNAME` (ex.: `administrador`) e `ESCUTA_ADMIN_PASSWORD` nas variáveis seguras do ambiente. Execute `npm run admin:create` com a chave do Supabase disponível. O comando cria uma nova conta administrativa e não altera contas existentes. Remova essas duas variáveis depois. A senha deve ter 12 a 128 caracteres e ser trocada no primeiro acesso.
+Opção automatizada: configure temporariamente `ESCUTA_ADMIN_USERNAME` (ex.: `administrador`) e `ESCUTA_ADMIN_PASSWORD` nas variáveis seguras do ambiente. Execute `npm run admin:create` com a chave do Supabase disponível. O comando cria uma nova conta administrativa e não altera contas existentes. Remova essas duas variáveis depois. A senha deve ter 6 a 128 caracteres e ser trocada no primeiro acesso.
 
 Opção pelo painel Supabase:
 1. Em Authentication → Users, crie uma conta confirmada usando `administrador@users.escuta.invalid` e uma senha temporária forte. Esse endereço é um identificador interno; não envie e-mails de convite ou recuperação a ele.
@@ -66,3 +66,5 @@ No login, maiúsculas e espaços nas extremidades são normalizados. Também é 
 No Supabase, Authentication → Sign In / Providers (ou Providers) → Email: habilitar **Enable Email provider**. Login por username usa um identificador interno de e-mail com senha; desabilitar o provedor Email também desativa esse login. Isso não exige e-mail pessoal. O cadastro público pode e deve continuar desativado: contas são criadas pelo administrador com email_confirm=true. Não desativar verificações de segurança para resolver o problema. Erro `AUTH_EMAIL_PROVIDER_DISABLED` identifica esta configuração. Não é necessário mudar senhas para corrigir esse erro.
 
 Erros de login exibem código e referência no portal. Logs do servidor registram somente categoria, status e referência, sem senha, token ou dados brutos do provedor. Na DevTools, consultar Network → Fetch/XHR → account?action=login → Response; não compartilhar Payload, cookies ou cabeçalhos de autenticação.
+
+A senha mínima do portal é de 6 caracteres (máximo 128). Mantenha a política de senha do Supabase Auth com mínimo de 6 para que o provedor aceite o mesmo limite; a configuração do provedor é independente do código do portal.
