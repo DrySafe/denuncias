@@ -1,0 +1,36 @@
+# Grupo E · Canal de Escuta
+
+Protótipo navegável responsivo, sem backend ou persistência. Não recebe denúncias reais. Casos, protocolos e respostas são demonstrações. O painel do RH é público apenas nesta demonstração.
+
+## Executar
+
+Node.js 22 ou superior. Sem dependências de instalação.
+
+```sh
+npm run dev
+```
+
+Servidor na porta 3000, ou na variável PORT. `npm run check` verifica a sintaxe.
+
+## Fluxos
+
+- Início: identidade vinho, creme e amarelo, formas com profundidade em CSS e movimento reduzido respeitado.
+- Registrar: anonimato/identificação fictícia, unidade, relato, indicação de conflito com RH, revisão e conclusão simulada.
+- Acompanhar: DEMO-2026 / ESCUTA, histórico e resposta simulada.
+- RH: busca, filtro e detalhes de quatro casos fictícios.
+
+As fontes são carregadas do Google Fonts, com fallback local. Nenhum texto de formulário é enviado ou persistido. Recarregar a página perde o estado.
+
+## Antes de produção
+
+Implementar backend, banco e armazenamento privado; autenticação multifator; autorização por caso no servidor; rota independente de conflitos; chaves de acompanhamento seguras; notificações; prazos e calendários; auditoria; verificação de anexos; retenção e backups. Definir responsável independente e substituto. Revisar acessibilidade, privacidade e segurança. O protótipo não implementa esses controles.
+
+## Supabase (integração preparada, ainda não ativada)
+
+Projeto: `https://njzmvfiipsjfidamxhfq.supabase.co`.
+
+1. Revisar e executar `supabase/migrations/202611300001_escuta.sql` no SQL Editor do projeto. A migração é transacional, não remove tabelas existentes e falha se os nomes já existirem. A execução ainda não foi realizada por este projeto.
+2. Configurar `SUPABASE_SECRET_KEY` (ou a chave legada `SUPABASE_SERVICE_ROLE_KEY`) somente nas variáveis seguras do servidor. Para desenvolvimento local, `.env` é ignorado pelo Git; consultar `.env.example`.
+3. Executar `npm run db:check`. O comando verifica a tabela sem retornar registros e não imprime credenciais.
+
+RLS está habilitado sem políticas públicas e privilégios `anon`/`authenticated` revogados nas novas tabelas. A chave administrativa contorna RLS: não pode ser exposta ao navegador. Antes de ativar dados reais, implementar e testar endpoints com autenticação/autorização por caso, separação de conflitos, hash de chave de acompanhamento e limites contra abuso. O formulário e o painel permanecem demonstrativos; não estão conectados ao banco.

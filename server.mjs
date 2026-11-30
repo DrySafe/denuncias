@@ -1,0 +1,4 @@
+import http from 'node:http';
+import {readFile} from 'node:fs/promises';
+const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css'};
+http.createServer(async(req,res)=>{const p=new URL(req.url,'http://localhost').pathname;const f=files[p];if(!f){res.writeHead(404);return res.end('Não encontrado');}try{const b=await readFile(new URL(f,import.meta.url));res.writeHead(200,{'Content-Type':f.endsWith('css')?'text/css':f.endsWith('js')?'text/javascript':'text/html; charset=utf-8'});res.end(b);}catch{res.writeHead(500);res.end('Erro ao carregar');}}).listen(process.env.PORT||3000,'0.0.0.0');

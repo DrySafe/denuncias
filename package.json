@@ -1,0 +1,11 @@
+{
+  "name": "grupo-e-escuta",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs",
+    "check": "node --check app.js && node --check server.mjs && node --check lib/supabase.mjs && node --check scripts/check-database.mjs",
+    "db:check": "node --env-file-if-exists=.env scripts/check-database.mjs"
+  }
+}
