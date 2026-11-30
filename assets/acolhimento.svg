@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="560" viewBox="0 0 640 560" fill="none">
+<defs>
+ <linearGradient id="wine" x1="240" y1="170" x2="440" y2="470" gradientUnits="userSpaceOnUse"><stop stop-color="#d76e6c"/><stop offset=".45" stop-color="#9a272e"/><stop offset="1" stop-color="#580c1b"/></linearGradient>
+ <linearGradient id="sand" x1="220" y1="200" x2="420" y2="450" gradientUnits="userSpaceOnUse"><stop stop-color="#fff0d9"/><stop offset=".55" stop-color="#dfb58f"/><stop offset="1" stop-color="#a66e52"/></linearGradient>
+ <radialGradient id="skin"><stop stop-color="#f8d9be"/><stop offset=".65" stop-color="#dfaf89"/><stop offset="1" stop-color="#b27b5b"/></radialGradient>
+ <radialGradient id="darkskin"><stop stop-color="#c28a68"/><stop offset=".7" stop-color="#9b644a"/><stop offset="1" stop-color="#6a3c2e"/></radialGradient>
+ <linearGradient id="cream" x2="1" y2="1"><stop stop-color="#fffefb"/><stop offset="1" stop-color="#e3cdb5"/></linearGradient>
+ <filter id="shadow" x="-50%" y="-50%" width="200%" height="210%"><feDropShadow dx="0" dy="15" stdDeviation="12" flood-color="#593228" flood-opacity=".18"/></filter>
+ <filter id="blur"><feGaussianBlur stdDeviation="13"/></filter>
+</defs>
+<ellipse cx="322" cy="460" rx="150" ry="19" fill="#724835" opacity=".15" filter="url(#blur)"/>
+<!-- Duas pessoas em um abraço: volumes suaves, sem traços de identidade. -->
+<g filter="url(#shadow)">
+ <path d="M182 415C176 358 184 287 224 264C250 249 283 258 305 286L338 387C343 417 323 443 288 447L212 447C195 447 183 435 182 415Z" fill="url(#wine)"/>
+ <path d="M456 417C463 355 449 287 410 266C382 251 350 260 329 287L300 391C297 423 316 446 350 448L426 448C444 448 454 435 456 417Z" fill="url(#sand)"/>
+ <ellipse cx="266" cy="223" rx="45" ry="51" transform="rotate(-17 266 223)" fill="url(#darkskin)"/>
+ <ellipse cx="371" cy="222" rx="45" ry="51" transform="rotate(17 371 222)" fill="url(#skin)"/>
+ <path d="M220 299C241 333 297 362 373 345" stroke="#650f20" stroke-width="43" stroke-linecap="round"/>
+ <path d="M216 293C240 327 297 354 365 338" stroke="url(#wine)" stroke-width="38" stroke-linecap="round"/>
+ <path d="M420 296C395 325 341 349 276 329" stroke="#ab7958" stroke-width="43" stroke-linecap="round"/>
+ <path d="M419 290C394 319 342 341 277 322" stroke="url(#sand)" stroke-width="38" stroke-linecap="round"/>
+ <rect x="254" y="304" width="43" height="28" rx="14" transform="rotate(16 254 304)" fill="url(#skin)"/>
+ <rect x="348" y="326" width="43" height="28" rx="14" transform="rotate(-14 348 326)" fill="url(#darkskin)"/>
+</g>
+<!-- Balões de conversa com relevo. -->
+<g filter="url(#shadow)" transform="rotate(-12 161 170)">
+ <path d="M94 116Q94 98 112 98H188Q206 98 206 116V158Q206 176 188 176H144L119 194V176H112Q94 176 94 158Z" fill="url(#cream)"/>
+ <circle cx="129" cy="137" r="6" fill="#a75e59"/><circle cx="151" cy="137" r="6" fill="#a75e59"/><circle cx="173" cy="137" r="6" fill="#a75e59"/>
+</g>
+<g filter="url(#shadow)" transform="rotate(12 470 177)">
+ <path d="M430 123Q430 108 445 108H507Q522 108 522 123V160Q522 175 507 175H495V190L474 175H445Q430 175 430 160Z" fill="url(#wine)"/>
+ <path d="M458 140L470 151L494 127" stroke="#fff2e0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+</svg>
