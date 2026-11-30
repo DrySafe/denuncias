@@ -60,3 +60,9 @@ Logout apaga o cookie local; tokens copiados permanecem sujeitos à validade do 
 Símbolo oficial obtido do site do Grupo E em `/images/Logo-PNG.png`. Ilustração original em SVG com volumes de abraço, mãos e conversa, animação suave e suporte a movimento reduzido. Assets são incluídos no build, sem hotlink.
 
 No login, maiúsculas e espaços nas extremidades são normalizados. Também é aceito o identificador interno completo (ex.: `administrador@users.escuta.invalid`). A criação de usuários continua exigindo nomes minúsculos. E-mails de outros domínios não são aliases. A senha não é normalizada. Após mudanças de versão, confirme o commit de produção na Vercel; HTML e app.js devem ser revalidados pelo navegador.
+
+### Login: provedor obrigatório
+
+No Supabase, Authentication → Sign In / Providers (ou Providers) → Email: habilitar **Enable Email provider**. Login por username usa um identificador interno de e-mail com senha; desabilitar o provedor Email também desativa esse login. Isso não exige e-mail pessoal. O cadastro público pode e deve continuar desativado: contas são criadas pelo administrador com email_confirm=true. Não desativar verificações de segurança para resolver o problema. Erro `AUTH_EMAIL_PROVIDER_DISABLED` identifica esta configuração. Não é necessário mudar senhas para corrigir esse erro.
+
+Erros de login exibem código e referência no portal. Logs do servidor registram somente categoria, status e referência, sem senha, token ou dados brutos do provedor. Na DevTools, consultar Network → Fetch/XHR → account?action=login → Response; não compartilhar Payload, cookies ou cabeçalhos de autenticação.

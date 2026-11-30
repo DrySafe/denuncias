@@ -1,3 +1,4 @@
+import {authFailure} from '../lib/auth-errors.mjs';
 import {randomUUID,randomBytes,createHash} from 'node:crypto';
 import {roles,usernameEmail,loginEmail,ownCasesPath} from '../lib/accounts.mjs';
 export function createHandler({fetchImpl=fetch,env=process.env}={}){return async(req,res)=>{
@@ -30,7 +31,13 @@ export function createHandler({fetchImpl=fetch,env=process.env}={}){return async
    let email;try{email=loginEmail(body.username);}catch{return send(400,{error:'Informe o nome de usuário cadastrado (ex.: administrador). Use de 3 a 40 letras sem acentos, números, ponto, hífen ou sublinhado, sem espaços no meio.'});}
    if(typeof body.password!=='string'||body.password.length>128)return send(400,{error:'Informe a senha.'});
    const response=await call('/auth/v1/token?grant_type=password',{method:'POST',data:{email,password:body.password}});
-   if(!response.ok)return send(response.status===429?429:401,{error:'Credenciais inválidas ou acesso indisponível. Aguarde antes de tentar novamente.'});
+   if(!response.ok){
+    let failure;try{failure=await response.json();}catch{failure={};}
+    const result=authFailure(response.status,failure.error_code||failure.code);
+    const reference=randomUUID();
+    console.error(JSON.stringify({event:'login_provider_failure',reference,category:result.code,upstreamStatus:response.status}));
+    return send(result.status,{error:result.error,code:result.code,reference});
+   }
    const session=await response.json(),meta=session.user?.app_metadata;
    if(!roles.includes(meta?.role)||meta.disabled||!session.access_token)return send(403,{error:'Acesso não autorizado.'});
    cookie(session.access_token,Math.min(Number(session.expires_in)||3600,3600));return send(200,{ok:true});
