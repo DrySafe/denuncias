@@ -1,6 +1,6 @@
 # Grupo E · Canal de Escuta
 
-Portal em homologação. Use apenas dados fictícios até concluir a apuração, notificações, anexos, MFA e revisão operacional. A área pública anônima continua uma simulação, sem gravação. A área autenticada permite registrar chamados identificados no Supabase e consultar somente os próprios.
+Portal em homologação. Use apenas dados fictícios até concluir a apuração, notificações, anexos, MFA e revisão operacional. O envio exige uma conta ativa, mas os novos relatos são gravados sem vínculo com ela. Acompanhamento e mensagens usam protocolo e chave privada, sem login. Administradores consultam todos os chamados, respondem, classificam e gerenciam contas.
 
 ## Desenvolvimento e Vercel
 
@@ -14,7 +14,7 @@ No SQL Editor do Supabase, execute em ordem, uma única vez:
 1. `supabase/migrations/202611300001_escuta.sql` — tabelas iniciais (não repetir se já existem).
 2. `supabase/migrations/202611300002_case_ownership.sql` — propriedade de chamados, índice e política de isolamento.
 
-As migrações não atribuem registros antigos a usuários. Casos antigos e anônimos permanecem com reporter_id nulo. Não inferir propriedade pelo nome ou e-mail. A segunda migração foi preparada, mas não aplicada pelo agente; a verificação remota de reporter_id ainda não passou.
+As migrações não atribuem registros antigos a usuários. Não inferir propriedade pelo nome ou e-mail. A estrutura necessária (reporter_id, anonymous e tracking_key_hash) foi verificada no projeto Supabase com consulta sem registros, HTTP 200. Esta versão não exige nova migração. Os vínculos de chamados identificados anteriores são preservados.
 
 ## Primeiro administrador, sem e-mail pessoal
 
@@ -41,17 +41,20 @@ O endereço interno deve corresponder exatamente ao nome de usuário + `@users.e
 - Usuários: 3 a 40 caracteres minúsculos (letras, números, ponto, hífen, sublinhado).
 - Perfis: collaborator, rh, independent, admin.
 - Administrador cria contas, redefine senha temporária e desativa outras contas. Não pode desativar ou redefinir a própria conta por esses atalhos. A própria senha tem tela separada.
-- Criar contas não concede acesso global aos chamados. Em **Meus chamados**, todos os perfis recebem apenas registros com reporter_id igual ao ID validado pelo Supabase.
-- O servidor ignora qualquer reporter_id enviado no cadastro. Detalhes usam simultaneamente ID do chamado e ID do usuário; chamado de outro usuário retorna 404.
+- O perfil admin gerencia contas e todos os chamados. A tela administrativa possui paginação, filtro por andamento, detalhes, prioridade e respostas. Outros perfis não recebem essa permissão.
+- Novos relatos são criados com anonymous=true e reporter_id=null, ignorando identificadores enviados pelo cliente. O login serve apenas para autorizar o envio. Não há gravação de evento ou identidade do autor ao enviar. Detalhes por ID exigem administrador ou propriedade de um registro identificado anterior.
 - Senhas temporárias bloqueiam outras operações até a troca. Contas desativadas são bloqueadas pelo servidor, inclusive com cookie antigo.
-- Cookies HttpOnly, SameSite=Strict e Secure em produção, sem token no localStorage. Credenciais não retornam ao navegador. A sessão dura até uma hora, sem renovação automática.
-- RLS permanece habilitado; anon/authenticated não têm acesso direto às tabelas. As consultas pelo servidor usam chave administrativa e filtro obrigatório de propriedade. A política adicional reforça o isolamento se futuramente forem concedidos privilégios de leitura.
+- Cookies HttpOnly, SameSite=Strict e Secure em produção, sem token no localStorage. Tokens de sessão não retornam ao JavaScript do navegador. A sessão dura até uma hora, sem renovação automática.
+- RLS permanece habilitado; anon/authenticated não têm acesso direto às tabelas. As consultas pelo servidor usam chave administrativa e verificações por operação: gestão somente admin, registros identificados anteriores por propriedade e novos relatos por protocolo + hash da chave. A política adicional reforça o isolamento se futuramente forem concedidos privilégios de leitura.
 - RH possui ainda um painel separado com casos fictícios. O acesso de investigadores a casos reais por atribuição e declaração de conflito não está implementado. Chamados com conflito ficam registrados, mas não são automaticamente notificados ou distribuídos.
-- Relatos anônimos continuam no fluxo demonstrativo, não são associados à conta nem aparecem em Meus chamados. O acompanhamento público DEMO-2026/ESCUTA nunca consulta relatos reais.
+- Relatos novos não aparecem em uma lista por colaborador. O protocolo e a chave são exibidos após o envio; perder a chave impede recuperar pela conta. A chave tem 256 bits aleatórios, é retornada uma vez e somente seu SHA-256 fica no banco.
+- Consulta e mensagens do denunciante usam POST, com protocolo e chave no corpo, nunca na URL. O frontend omite cookies nessas operações, não persiste a chave em localStorage e limpa a consulta ao sair da tela. O servidor não consulta a sessão para essas duas operações.
+- Quem possui protocolo e chave consegue ler e responder ao relato. Não compartilhar. A interface distingue mensagens do administrador e denunciante; o cliente não escolhe o autor.
+- Não há promessa de ausência de todos os logs: Supabase Auth, hospedagem, rede e dispositivos podem registrar autenticação, IP e horários. O código não registra identidade, conteúdo ou chave no envio/acompanhamento. A narrativa pode identificar a pessoa; alertar para evitar dados pessoais se desejar preservar a identidade.
 
 ## Validação e limites
 
-Testes com respostas simuladas verificam acesso anônimo, sessão inválida, perfis, troca obrigatória, propriedade, IDs de outros usuários, criação de contas e tentativa de forjar o dono. A conexão com a tabela inicial do Supabase foi verificada; falta aplicar a migração de propriedade e validar de ponta a ponta com contas de homologação. Não declarar pronto para denúncias reais antes disso e da conclusão do fluxo operacional.
+Testes com respostas simuladas verificam envio autenticado sem associação à conta, hash da chave, rejeição de acesso indevido, mensagens por chave, gestão administrativa, sessões e gerenciamento de usuários. O navegador foi exercitado com API simulada: login, envio, exibição das credenciais, acompanhamento, chave errada, respostas e administração. A estrutura do Supabase foi verificada sem ler relatos; a gravação com contas reais no deploy ainda precisa de homologação. Apuração independente por atribuição, notificações, anexos e MFA permanecem pendentes. A sinalização de conflito é visível ao administrador, mas ainda não impede um administrador envolvido de acessar um caso; o encaminhamento independente precisa ser feito pela operação.
 
 Logout apaga o cookie local; tokens copiados permanecem sujeitos à validade do Supabase. Desativação e exigência de troca são verificadas a cada requisição do portal. Administradores das credenciais do Supabase têm poderes sobre banco/contas e devem ser restritos a pessoal autorizado. Mantenha os limites de tentativas do Supabase Auth habilitados.
 

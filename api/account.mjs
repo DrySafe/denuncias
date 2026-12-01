@@ -1,5 +1,5 @@
 import {authFailure} from '../lib/auth-errors.mjs';
-import {randomUUID,randomBytes,createHash} from 'node:crypto';
+import {randomUUID,randomBytes,createHash,timingSafeEqual} from 'node:crypto';
 import {roles,usernameEmail,loginEmail,ownCasesPath} from '../lib/accounts.mjs';
 export function createHandler({fetchImpl=fetch,env=process.env}={}){return async(req,res)=>{
  res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type','application/json; charset=utf-8');
@@ -42,6 +42,25 @@ export function createHandler({fetchImpl=fetch,env=process.env}={}){return async
    if(!roles.includes(meta?.role)||meta.disabled||!session.access_token)return send(403,{error:'Acesso não autorizado.'});
    cookie(session.access_token,Math.min(Number(session.expires_in)||3600,3600));return send(200,{ok:true});
   }
+  // Acompanhamento por segredo: não consulta sessão nem usa identidade do navegador.
+  if(['track','track-message'].includes(action)){
+   if(req.method!=='POST')return send(405,{error:'Utilize POST para acompanhar.'});
+   if(typeof body.protocol!=='string'||!/^GE-[0-9a-f-]{36}$/.test(body.protocol)||typeof body.key!=='string'||! /^[A-Za-z0-9_-]{43}$/.test(body.key))return send(404,{error:'Protocolo ou chave inválidos.'});
+   const q=new URLSearchParams({protocol:'eq.'+body.protocol,anonymous:'eq.true',select:'id,protocol,narrative,status,created_at,tracking_key_hash',limit:'1'});
+   const found=await call('/rest/v1/escuta_cases?'+q);if(!found.ok)return send(503,{error:'Acompanhamento indisponível.'});
+   const rows=await found.json(),record=rows[0];
+   const hash=createHash('sha256').update(body.key).digest();
+   const expected=Buffer.from(record?.tracking_key_hash||'0'.repeat(64),'hex');
+   if(expected.length!==hash.length||!timingSafeEqual(expected,hash)||!record)return send(404,{error:'Protocolo ou chave inválidos.'});
+   if(action==='track-message'){
+    if(typeof body.message!=='string'||!body.message.trim()||body.message.length>6000)return send(400,{error:'Escreva uma mensagem de até 6000 caracteres.'});
+    const r=await call('/rest/v1/escuta_messages',{method:'POST',data:{case_id:record.id,author_type:'reporter',body:body.message.trim()}});
+    if(!r.ok)return send(503,{error:'Não foi possível enviar a mensagem.'});return send(201,{ok:true});
+   }
+   const messages=await call('/rest/v1/escuta_messages?'+new URLSearchParams({case_id:'eq.'+record.id,select:'author_type,body,created_at',order:'created_at.asc'}));
+   if(!messages.ok)return send(503,{error:'Não foi possível carregar as mensagens.'});
+   return send(200,{case:{protocol:record.protocol,narrative:record.narrative,status:record.status,created_at:record.created_at},messages:await messages.json()});
+  }
   const token=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='))?.slice(name.length+1);
   if(!token)return send(401,{error:'Entre com seu usuário e senha.'});
   const auth=await call('/auth/v1/user',{token});
@@ -59,10 +78,10 @@ export function createHandler({fetchImpl=fetch,env=process.env}={}){return async
   if(meta.must_change_password)return send(403,{error:'Troque a senha temporária antes de continuar.'});
   if(action==='create-case'&&req.method==='POST'){
    if(typeof body.narrative!=='string'||body.narrative.trim().length<20||body.narrative.length>6000||typeof body.involves_hr!=='boolean')return send(400,{error:'Descreva a situação com 20 a 6000 caracteres.'});
-   const protocol='GE-'+randomUUID();
-   const r=await call('/rest/v1/escuta_cases',{method:'POST',data:{protocol,tracking_key_hash:createHash('sha256').update(randomBytes(32)).digest('hex'),reporter_id:user.id,anonymous:false,narrative:body.narrative.trim(),involves_hr:body.involves_hr}});
+   const protocol='GE-'+randomUUID(),trackingKey=randomBytes(32).toString('base64url');
+   const r=await call('/rest/v1/escuta_cases',{method:'POST',data:{protocol,tracking_key_hash:createHash('sha256').update(trackingKey).digest('hex'),reporter_id:null,anonymous:true,narrative:body.narrative.trim(),involves_hr:body.involves_hr}});
    if(!r.ok)return send(503,{error:'Não foi possível registrar. Verifique a configuração do banco.'});
-   return send(201,{protocol});
+   return send(201,{protocol,key:trackingKey});
   }
   if(action==='cases'&&req.method==='GET'){
    const id=url.searchParams.get('id');let path;try{path=ownCasesPath(user.id,id);}catch{return send(400,{error:'Chamado inválido.'});}
@@ -72,7 +91,41 @@ export function createHandler({fetchImpl=fetch,env=process.env}={}){return async
    if(id&&!rows.length)return send(404,{error:'Chamado não encontrado.'});
    return send(200,{cases:rows});
   }
-  // Administrador gerencia contas, mas não recebe acesso global a denúncias.
+  if(action==='admin-cases'&&req.method==='GET'){
+   if(meta.role!=='admin')return send(403,{error:'Apenas administradores podem consultar todos os chamados.'});
+   const page=Math.max(1,Math.min(10000,Number(url.searchParams.get('page'))||1));
+   const q=new URLSearchParams({select:'id,protocol,status,severity,involves_hr,created_at',order:'created_at.desc',limit:'50',offset:String((page-1)*50)});
+   const status=url.searchParams.get('status');
+   if(status){if(!['received','triage','investigation','decision','measures','monitoring','closed','redirected'].includes(status))return send(400,{error:'Status inválido.'});q.set('status','eq.'+status);}
+   const r=await call('/rest/v1/escuta_cases?'+q);if(!r.ok)return send(503,{error:'Não foi possível consultar os chamados.'});
+   return send(200,{cases:await r.json(),page});
+  }
+  if(['case-detail','case-message','case-update'].includes(action)){
+   if((action==='case-detail'&&req.method!=='GET')||(action!=='case-detail'&&req.method!=='POST'))return send(405,{error:'Método não permitido.'});
+   const id=action==='case-detail'?url.searchParams.get('id'):body.id;
+   if(typeof id!=='string'||! /^[0-9a-f-]{36}$/i.test(id))return send(400,{error:'Chamado inválido.'});
+   if(action==='case-update'&&meta.role!=='admin')return send(403,{error:'Apenas administradores podem organizar os chamados.'});
+   const q=new URLSearchParams({id:'eq.'+id,select:'id,protocol,narrative,status,severity,involves_hr,created_at',limit:'1'});
+   if(meta.role!=='admin')q.set('reporter_id','eq.'+user.id);
+   const found=await call('/rest/v1/escuta_cases?'+q);if(!found.ok)return send(503,{error:'Consulta indisponível.'});
+   const rows=await found.json();if(!rows.length)return send(404,{error:'Chamado não encontrado.'});
+   if(action==='case-detail'){
+    const messages=await call('/rest/v1/escuta_messages?'+new URLSearchParams({case_id:'eq.'+id,select:'id,author_type,body,created_at',order:'created_at.asc'}));
+    if(!messages.ok)return send(503,{error:'Não foi possível carregar as mensagens.'});
+    return send(200,{case:rows[0],messages:await messages.json()});
+   }
+   if(action==='case-message'){
+    if(typeof body.message!=='string'||!body.message.trim()||body.message.length>6000)return send(400,{error:'Escreva uma mensagem de até 6000 caracteres.'});
+    const r=await call('/rest/v1/escuta_messages',{method:'POST',data:{case_id:id,author_type:meta.role==='admin'?'staff':'reporter',body:body.message.trim()}});
+    if(!r.ok)return send(503,{error:'Não foi possível enviar a resposta.'});return send(201,{ok:true});
+   }
+   if(!['received','triage','investigation','decision','measures','monitoring','closed','redirected'].includes(body.status)||!['low','medium','high'].includes(body.severity))return send(400,{error:'Selecione status e prioridade válidos.'});
+   const changes={status:body.status,severity:body.severity};
+   if(body.status==='closed'&&rows[0].status!=='closed'){changes.closed_at=new Date().toISOString();changes.monitoring_until=new Date(Date.now()+90*86400000).toISOString();}
+   const r=await call('/rest/v1/escuta_cases?id=eq.'+id,{method:'PATCH',data:changes});
+   if(!r.ok)return send(503,{error:'Não foi possível atualizar o chamado.'});return send(200,{ok:true});
+  }
+  // Administrador gerencia usuários e todos os chamados; consultas pessoais continuam isoladas.
   if(['users','create-user','reset-user','disable-user'].includes(action)){
    if(meta.role!=='admin')return send(403,{error:'Apenas administradores podem gerenciar usuários.'});
    if(action==='users'&&req.method==='GET'){
