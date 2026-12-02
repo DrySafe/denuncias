@@ -1,5 +1,6 @@
+import {trackingCredentials,normalizeTracking,trackingBucket} from '../lib/tracking.mjs';
 import {authFailure} from '../lib/auth-errors.mjs';
-import {randomUUID,randomBytes,createHash,timingSafeEqual} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {roles,usernameEmail,loginEmail,ownCasesPath} from '../lib/accounts.mjs';
 export function createHandler({fetchImpl=fetch,env=process.env}={}){return async(req,res)=>{
  res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type','application/json; charset=utf-8');
@@ -45,13 +46,15 @@ export function createHandler({fetchImpl=fetch,env=process.env}={}){return async
   // Acompanhamento por segredo: não consulta sessão nem usa identidade do navegador.
   if(['track','track-message'].includes(action)){
    if(req.method!=='POST')return send(405,{error:'Utilize POST para acompanhar.'});
-   if(typeof body.protocol!=='string'||!/^GE-[0-9a-f-]{36}$/.test(body.protocol)||typeof body.key!=='string'||! /^[A-Za-z0-9_-]{43}$/.test(body.key))return send(404,{error:'Protocolo ou chave inválidos.'});
-   const q=new URLSearchParams({protocol:'eq.'+body.protocol,anonymous:'eq.true',select:'id,protocol,narrative,status,created_at,tracking_key_hash',limit:'1'});
-   const found=await call('/rest/v1/escuta_cases?'+q);if(!found.ok)return send(503,{error:'Acompanhamento indisponível.'});
-   const rows=await found.json(),record=rows[0];
-   const hash=createHash('sha256').update(body.key).digest();
-   const expected=Buffer.from(record?.tracking_key_hash||'0'.repeat(64),'hex');
-   if(expected.length!==hash.length||!timingSafeEqual(expected,hash)||!record)return send(404,{error:'Protocolo ou chave inválidos.'});
+   const credentials=normalizeTracking(body.protocol,body.key);
+   const verification=await call('/rest/v1/rpc/escuta_verify_tracking',{method:'POST',data:{p_bucket:trackingBucket(req,env),p_protocol:credentials.protocol,p_key_hash:createHash('sha256').update(credentials.key).digest('hex')}});
+   if(!verification.ok)return send(503,{error:'Proteção do acompanhamento indisponível. Verifique a migração do banco.'});
+   const result=await verification.json();
+   if(!result.allowed){
+    if(result.retry_after>0){res.setHeader('Retry-After',String(result.retry_after));return send(429,{error:`Acesso temporariamente bloqueado. Tente novamente em ${Math.ceil(result.retry_after/60)} minuto(s).`,retryAfter:result.retry_after});}
+    return send(404,{error:'Protocolo ou chave inválidos.'});
+   }
+   const record=result.record;
    if(action==='track-message'){
     if(typeof body.message!=='string'||!body.message.trim()||body.message.length>6000)return send(400,{error:'Escreva uma mensagem de até 6000 caracteres.'});
     const r=await call('/rest/v1/escuta_messages',{method:'POST',data:{case_id:record.id,author_type:'reporter',body:body.message.trim()}});
@@ -80,10 +83,15 @@ export function createHandler({fetchImpl=fetch,env=process.env}={}){return async
   if(action==='create-case'&&req.method==='POST'){
    if(meta.role!=='collaborator')return send(403,{error:'O envio de relatos está disponível apenas para colaboradores.'});
    if(typeof body.narrative!=='string'||body.narrative.trim().length<20||body.narrative.length>6000||typeof body.involves_hr!=='boolean')return send(400,{error:'Descreva a situação com 20 a 6000 caracteres.'});
-   const protocol='GE-'+randomUUID(),trackingKey=randomBytes(32).toString('base64url');
-   const r=await call('/rest/v1/escuta_cases',{method:'POST',data:{protocol,tracking_key_hash:createHash('sha256').update(trackingKey).digest('hex'),reporter_id:null,anonymous:true,narrative:body.narrative.trim(),involves_hr:body.involves_hr}});
-   if(!r.ok)return send(503,{error:'Não foi possível registrar. Verifique a configuração do banco.'});
-   return send(201,{protocol,key:trackingKey});
+   // A restrição UNIQUE do banco evita colisões mesmo com envios simultâneos.
+   for(let attempt=0;attempt<10;attempt++){
+    const {protocol,key:trackingKey}=trackingCredentials();
+    const r=await call('/rest/v1/escuta_cases',{method:'POST',data:{protocol,tracking_key_hash:createHash('sha256').update(trackingKey).digest('hex'),reporter_id:null,anonymous:true,narrative:body.narrative.trim(),involves_hr:body.involves_hr}});
+    if(r.ok)return send(201,{protocol,key:trackingKey});
+    let error;try{error=await r.json();}catch{error={};}
+    if(r.status!==409||error.code!=='23505')return send(503,{error:'Não foi possível registrar. Verifique a configuração do banco.'});
+   }
+   return send(503,{error:'Não foi possível gerar um protocolo livre. Tente novamente.'});
   }
   if(action==='cases'&&req.method==='GET'){
    const id=url.searchParams.get('id');let path;try{path=ownCasesPath(user.id,id);}catch{return send(400,{error:'Chamado inválido.'});}

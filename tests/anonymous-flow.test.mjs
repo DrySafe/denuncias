@@ -8,6 +8,7 @@ function fixture(){
  const handler=createHandler({env:{SUPABASE_SECRET_KEY:'fake'},fetchImpl:async(url,o)=>{
   requests.push({url,o});const json=async()=>{
    if(url.pathname==='/auth/v1/user')return users[o.headers.Authorization.slice(7)];
+   if(url.pathname==='/rest/v1/rpc/escuta_verify_tracking'){const data=JSON.parse(o.body);const record=cases.find(c=>c.protocol===data.p_protocol&&c.tracking_key_hash===data.p_key_hash&&c.anonymous);return record?{allowed:true,record}:{allowed:false,retry_after:0};}
    const table=url.pathname.split('/').at(-1),rows=table==='escuta_cases'?cases:messages;
    if(o.method==='POST'){const data=JSON.parse(o.body);writes.push({table,data});rows.push({id:'44444444-4444-4444-8444-444444444444',status:'received',archived:false,department:'Não classificado',tags:[],...data});return {};}
    const filtered=rows.filter(row=>[...url.searchParams].every(([k,v])=>!v.startsWith('eq.')||String(row[k])===v.slice(3)));
@@ -24,7 +25,7 @@ function fixture(){
 test('anonymous creation requires active session; data has no account association',async()=>{
  const f=fixture();const body={narrative:'Relato fictício sem identificação pessoal.',involves_hr:false,reporter_id:'forged',username:'alice',email:'alice@example.test',actor_id:'forged'};
  assert.equal((await f.invoke('create-case',body,null)).statusCode,401);
- const r=await f.invoke('create-case',body);assert.equal(r.statusCode,201);assert.equal(r.data.key.length,43);
+ const r=await f.invoke('create-case',body);assert.equal(r.statusCode,201);assert.equal(r.data.key.length,15);
  const stored=f.cases[0];assert.equal(stored.reporter_id,null);assert.equal(stored.anonymous,true);assert.equal(stored.tracking_key_hash,createHash('sha256').update(r.data.key).digest('hex'));
  assert.equal(JSON.stringify(f.writes).includes('alice'),false);assert.equal(JSON.stringify(f.writes).includes(r.data.key),false);
  assert.deepEqual((await f.invoke('cases')).data.cases,[]);assert.deepEqual((await f.invoke('cases',undefined,'bob')).data.cases,[]);

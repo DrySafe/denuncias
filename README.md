@@ -14,7 +14,7 @@ No SQL Editor do Supabase, execute em ordem, uma única vez:
 1. `supabase/migrations/202611300001_escuta.sql` — tabelas iniciais (não repetir se já existem).
 2. `supabase/migrations/202611300002_case_ownership.sql` — propriedade de chamados, índice e política de isolamento.
 
-As migrações não atribuem registros antigos a usuários. Não inferir propriedade pelo nome ou e-mail. A estrutura necessária (reporter_id, anonymous e tracking_key_hash) foi verificada no projeto Supabase com consulta sem registros, HTTP 200. A versão da central de gestão inclui também `202612020001_case_management.sql`, com department, tags e archived. Esses campos foram adicionados pelo usuário e validados no Supabase; não é necessário repetir o SQL neste projeto. Em instalações novas, aplicar as três migrações em ordem. Os vínculos de chamados identificados anteriores são preservados.
+As migrações não atribuem registros antigos a usuários. Não inferir propriedade pelo nome ou e-mail. A estrutura necessária (reporter_id, anonymous e tracking_key_hash) foi verificada no projeto Supabase com consulta sem registros, HTTP 200. A versão da central de gestão inclui também `202612020001_case_management.sql`, com department, tags e archived. Esses campos foram adicionados pelo usuário e validados no Supabase; não é necessário repetir o SQL neste projeto. Em instalações novas, aplicar todas as migrações em ordem. Os vínculos de chamados identificados anteriores são preservados.
 
 ## Primeiro administrador, sem e-mail pessoal
 
@@ -47,7 +47,7 @@ O endereço interno deve corresponder exatamente ao nome de usuário + `@users.e
 - Cookies HttpOnly, SameSite=Strict e Secure em produção, sem token no localStorage. Tokens de sessão não retornam ao JavaScript do navegador. A sessão dura até uma hora, sem renovação automática.
 - RLS permanece habilitado; anon/authenticated não têm acesso direto às tabelas. As consultas pelo servidor usam chave administrativa e verificações por operação: gestão somente admin, registros identificados anteriores por propriedade e novos relatos por protocolo + hash da chave. A política adicional reforça o isolamento se futuramente forem concedidos privilégios de leitura.
 - RH usa a central de dados reais; o painel demonstrativo foi retirado da navegação. A declaração de conflito por membro e as atribuições individuais ainda precisam ser implementadas. O encaminhamento por notificação continua pendente; a separação por involves_hr já é aplicada nas consultas.
-- Relatos novos não aparecem em uma lista por colaborador. O protocolo e a chave são exibidos após o envio; perder a chave impede recuperar pela conta. A chave tem 256 bits aleatórios, é retornada uma vez e somente seu SHA-256 fica no banco.
+- Relatos novos não aparecem em uma lista por colaborador. O protocolo e a chave são exibidos após o envio; perder a chave impede recuperar pela conta. A chave é retornada uma vez e somente seu SHA-256 fica no banco; o formato atual e o bloqueio de tentativas estão descritos abaixo.
 - Consulta e mensagens do denunciante usam POST, com protocolo e chave no corpo, nunca na URL. O frontend omite cookies nessas operações, não persiste a chave em localStorage e limpa a consulta ao sair da tela. O servidor não consulta a sessão para essas duas operações.
 - Quem possui protocolo e chave consegue ler e responder ao relato. Não compartilhar. A interface distingue mensagens do administrador e denunciante; o cliente não escolhe o autor.
 - Não há promessa de ausência de todos os logs: Supabase Auth, hospedagem, rede e dispositivos podem registrar autenticação, IP e horários. O código não registra identidade, conteúdo ou chave no envio/acompanhamento. A narrativa pode identificar a pessoa; alertar para evitar dados pessoais se desejar preservar a identidade.
@@ -83,3 +83,26 @@ A senha mínima do portal é de 6 caracteres (máximo 128). Mantenha a política
 - Detalhes em abas de relato, conversa e organização; botões de pelo menos 44px de altura, filtros recolhíveis e formulários em duas colunas no celular.
 - Testes: 38 automatizados; fluxo RH/admin em Chromium a 360/432px e desktop com API simulada. Persistência real verificada no Supabase com fixture temporária de teste e autenticação simulada; fixture removida após a validação. O login real em produção depende da configuração do deploy.
 - Inspeção do relato de teste existente: anonymous=true, reporter_id=null, nenhum registro em escuta_identities e nenhum evento com ator associado. Essa inspeção não leu logs da plataforma e não prova ausência de correlação por horários/IP ou identificação pelo conteúdo do texto.
+
+
+## Protocolo curto e proteção de acompanhamento
+
+Novos relatos: protocolo `grupoe` + 5 dígitos, incluindo zeros à esquerda; chave: ano em America/Sao_Paulo + `grupoe` + 5 caracteres alfanuméricos aleatórios minúsculos. Exemplo ilustrativo: `grupoe48219` / `2026grupoea7k2m`. O código usa gerador criptográfico e a restrição UNIQUE do banco, repetindo até 10 vezes se houver colisão; nunca sobrescreve relatos. O espaço comporta 100 mil protocolos diferentes; planejar ampliação se esse volume for alcançado.
+
+Os identificadores antigos GE-UUID e as chaves antigas de 43 caracteres continuam aceitos, com a mesma proteção. Nos novos formatos, maiúsculas e espaços nas extremidades são normalizados; nas chaves antigas, maiúsculas/minúsculas são preservadas.
+
+Executar a migração `supabase/migrations/202612020002_tracking_protection.sql` ANTES de publicar esta versão. Ela cria `escuta_tracking_limits` e `escuta_verify_tracking`, com RLS e execução restrita a service_role. Se a função estiver ausente ou indisponível, o acompanhamento fecha com erro 503 em vez de consultar sem proteção.
+
+- O limite vale para consulta e mensagens por protocolo/chave, não altera o login por usuário (que mantém limites do Supabase Auth).
+- Três erros consecutivos bloqueiam por 5 minutos. Após a pausa, mais três erros geram 10 minutos, depois 30, depois 60; novas etapas ficam em 60 minutos.
+- Durante a pausa, nenhuma consulta é liberada, inclusive com a chave correta. Requisições bloqueadas não estendem a pausa nem aumentam o nível.
+- Acerto fora da pausa zera erros consecutivos, mas preserva o nível de escalada dentro das 24 horas. Ao fim de 24 horas desde o primeiro erro da janela, nível, erros e bloqueio são reiniciados.
+- A transação usa lock da linha no PostgreSQL. O contador é compartilhado entre instâncias Vercel, resiste a requisições concorrentes e não é zerado por recarregar a página ou trocar de protocolo.
+- A origem é o IP fornecido pela Vercel (fora dela usa o IP do socket, sem confiar em cabeçalhos externos). O banco grava apenas seu HMAC, sem IP em texto, usuário, protocolo ou referência ao relato. Em redes compartilhadas, pessoas podem compartilhar o contador. Redes/IPs diferentes têm contadores diferentes; isto não impede ataques distribuídos.
+- Pode configurar `TRACKING_RATE_SECRET` nas variáveis privadas para manter uma chave estável específica para o HMAC. Se omitida, utiliza a chave privada do Supabase. Rotacionar a chave altera os identificadores de origem e inicia novos contadores.
+- Contadores expirados não são mais usados; limpeza física diária opcional por `delete from public.escuta_tracking_limits where expires_at < now();`. Os relatos não são afetados.
+- Erros de chave e protocolo inexistente têm a mesma resposta. Formatos inválidos também contam. A interface mostra o tempo e desativa o botão, enquanto o servidor continua sendo responsável por impor a pausa.
+
+Os prefixos fixos não acrescentam aleatoriedade à chave. Cinco caracteres aleatórios são uma escolha de praticidade; oito ou mais são recomendados para maior resistência. Este limite por origem não garante proteção contra alguém com muitas origens de rede. As chaves continuam sendo segredos que não podem ser recuperados pela conta.
+
+Validação desta versão: 42 testes, incluindo a migração em PostgreSQL local via PGlite, sequência 5/10/30/60/60, expiração, concorrência e permissões. Migração executada pelo usuário no Supabase; verificação real com contador e relato técnicos isolados, removidos após testar. Teste do navegador com API simulada para o formato curto e o contador na interface.

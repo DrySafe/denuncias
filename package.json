@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "node server.mjs",
     "start": "node server.mjs",
-    "check": "node --check app.js && node --check server.mjs && node --check lib/supabase.mjs && node --check scripts/check-database.mjs && node --check api/rh.mjs && node --check api/account.mjs && node --check lib/accounts.mjs && node --check scripts/bootstrap-admin.mjs",
+    "check": "node --check app.js && node --check server.mjs && node --check lib/supabase.mjs && node --check scripts/check-database.mjs && node --check api/rh.mjs && node --check api/account.mjs && node --check lib/accounts.mjs && node --check scripts/bootstrap-admin.mjs && node --check lib/tracking.mjs",
     "db:check": "node --use-env-proxy --env-file-if-exists=.env scripts/check-database.mjs",
     "build": "node scripts/build.mjs",
     "test": "node --test tests/*.test.mjs",
@@ -13,5 +13,8 @@
   },
   "engines": {
     "node": "24.x"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1"
   }
 }
