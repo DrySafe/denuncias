@@ -9,7 +9,7 @@ function fixture(){
   requests.push({url,o});const json=async()=>{
    if(url.pathname==='/auth/v1/user')return users[o.headers.Authorization.slice(7)];
    const table=url.pathname.split('/').at(-1),rows=table==='escuta_cases'?cases:messages;
-   if(o.method==='POST'){const data=JSON.parse(o.body);writes.push({table,data});rows.push({id:'44444444-4444-4444-8444-444444444444',status:'received',...data});return {};}
+   if(o.method==='POST'){const data=JSON.parse(o.body);writes.push({table,data});rows.push({id:'44444444-4444-4444-8444-444444444444',status:'received',archived:false,department:'Não classificado',tags:[],...data});return {};}
    const filtered=rows.filter(row=>[...url.searchParams].every(([k,v])=>!v.startsWith('eq.')||String(row[k])===v.slice(3)));
    if(o.method==='PATCH'){for(const row of filtered)Object.assign(row,JSON.parse(o.body));return {};}
    return filtered;

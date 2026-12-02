@@ -76,7 +76,9 @@ export function createHandler({fetchImpl=fetch,env=process.env}={}){return async
    cookie('',0);return send(200,{ok:true});
   }
   if(meta.must_change_password)return send(403,{error:'Troque a senha temporária antes de continuar.'});
+  const manager=['admin','rh','independent'].includes(meta.role);
   if(action==='create-case'&&req.method==='POST'){
+   if(meta.role!=='collaborator')return send(403,{error:'O envio de relatos está disponível apenas para colaboradores.'});
    if(typeof body.narrative!=='string'||body.narrative.trim().length<20||body.narrative.length>6000||typeof body.involves_hr!=='boolean')return send(400,{error:'Descreva a situação com 20 a 6000 caracteres.'});
    const protocol='GE-'+randomUUID(),trackingKey=randomBytes(32).toString('base64url');
    const r=await call('/rest/v1/escuta_cases',{method:'POST',data:{protocol,tracking_key_hash:createHash('sha256').update(trackingKey).digest('hex'),reporter_id:null,anonymous:true,narrative:body.narrative.trim(),involves_hr:body.involves_hr}});
@@ -92,21 +94,37 @@ export function createHandler({fetchImpl=fetch,env=process.env}={}){return async
    return send(200,{cases:rows});
   }
   if(action==='admin-cases'&&req.method==='GET'){
-   if(meta.role!=='admin')return send(403,{error:'Apenas administradores podem consultar todos os chamados.'});
+   if(!manager)return send(403,{error:'Acesso restrito à gestão.'});
    const page=Math.max(1,Math.min(10000,Number(url.searchParams.get('page'))||1));
-   const q=new URLSearchParams({select:'id,protocol,status,severity,involves_hr,created_at',order:'created_at.desc',limit:'50',offset:String((page-1)*50)});
+   const q=new URLSearchParams({select:'id,protocol,status,severity,involves_hr,created_at,department,tags,archived',order:'created_at.desc',limit:'50',offset:String((page-1)*50)});
    const status=url.searchParams.get('status');
    if(status){if(!['received','triage','investigation','decision','measures','monitoring','closed','redirected'].includes(status))return send(400,{error:'Status inválido.'});q.set('status','eq.'+status);}
-   const r=await call('/rest/v1/escuta_cases?'+q);if(!r.ok)return send(503,{error:'Não foi possível consultar os chamados.'});
+   if(meta.role==='rh')q.set('involves_hr','eq.false');
+   if(meta.role==='independent')q.set('involves_hr','eq.true');
+   const archived=url.searchParams.get('archived')||'false';
+   if(!['true','false','all'].includes(archived))return send(400,{error:'Filtro de arquivo inválido.'});
+   if(archived!=='all')q.set('archived','eq.'+archived);
+   const severity=url.searchParams.get('severity'),department=url.searchParams.get('department'),tag=url.searchParams.get('tag');
+   if(severity){if(!['low','medium','high'].includes(severity))return send(400,{error:'Prioridade inválida.'});q.set('severity','eq.'+severity);}
+   if(department){if(department.length>80)return send(400,{error:'Setor inválido.'});q.set('department','eq.'+department);}
+   if(tag){if(!/^[\p{L}\p{N} _-]{1,30}$/u.test(tag))return send(400,{error:'Tag inválida.'});q.set('tags','cs.{'+tag+'}');}
+   const from=url.searchParams.get('from'),to=url.searchParams.get('to');
+   for(const date of [from,to])if(date&&(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date))return send(400,{error:'Data inválida.'});
+   if(from&&to&&from>to)return send(400,{error:'O início deve ser anterior ao fim.'});
+   if(from)q.append('created_at','gte.'+from+'T00:00:00-03:00');
+   if(to){const next=new Date(to+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+1);q.append('created_at','lt.'+next.toISOString().slice(0,10)+'T00:00:00-03:00');}
+   const r=await call('/rest/v1/escuta_cases?'+q);if(!r.ok)return send(503,{error:'Não foi possível consultar os chamados. Verifique se a migração de organização foi aplicada.'});
    return send(200,{cases:await r.json(),page});
   }
   if(['case-detail','case-message','case-update'].includes(action)){
    if((action==='case-detail'&&req.method!=='GET')||(action!=='case-detail'&&req.method!=='POST'))return send(405,{error:'Método não permitido.'});
    const id=action==='case-detail'?url.searchParams.get('id'):body.id;
    if(typeof id!=='string'||! /^[0-9a-f-]{36}$/i.test(id))return send(400,{error:'Chamado inválido.'});
-   if(action==='case-update'&&meta.role!=='admin')return send(403,{error:'Apenas administradores podem organizar os chamados.'});
-   const q=new URLSearchParams({id:'eq.'+id,select:'id,protocol,narrative,status,severity,involves_hr,created_at',limit:'1'});
-   if(meta.role!=='admin')q.set('reporter_id','eq.'+user.id);
+   if(action==='case-update'&&!manager)return send(403,{error:'Acesso restrito à gestão dos chamados.'});
+   const q=new URLSearchParams({id:'eq.'+id,select:'id,protocol,narrative,status,severity,involves_hr,created_at,department,tags,archived',limit:'1'});
+   if(!manager)q.set('reporter_id','eq.'+user.id);
+   if(meta.role==='rh')q.set('involves_hr','eq.false');
+   if(meta.role==='independent')q.set('involves_hr','eq.true');
    const found=await call('/rest/v1/escuta_cases?'+q);if(!found.ok)return send(503,{error:'Consulta indisponível.'});
    const rows=await found.json();if(!rows.length)return send(404,{error:'Chamado não encontrado.'});
    if(action==='case-detail'){
@@ -116,11 +134,16 @@ export function createHandler({fetchImpl=fetch,env=process.env}={}){return async
    }
    if(action==='case-message'){
     if(typeof body.message!=='string'||!body.message.trim()||body.message.length>6000)return send(400,{error:'Escreva uma mensagem de até 6000 caracteres.'});
-    const r=await call('/rest/v1/escuta_messages',{method:'POST',data:{case_id:id,author_type:meta.role==='admin'?'staff':'reporter',body:body.message.trim()}});
+    const r=await call('/rest/v1/escuta_messages',{method:'POST',data:{case_id:id,author_type:manager?'staff':'reporter',body:body.message.trim()}});
     if(!r.ok)return send(503,{error:'Não foi possível enviar a resposta.'});return send(201,{ok:true});
    }
    if(!['received','triage','investigation','decision','measures','monitoring','closed','redirected'].includes(body.status)||!['low','medium','high'].includes(body.severity))return send(400,{error:'Selecione status e prioridade válidos.'});
    const changes={status:body.status,severity:body.severity};
+   if(body.department!==undefined){if(typeof body.department!=='string'||!body.department.trim()||body.department.trim().length>80)return send(400,{error:'Informe um setor de até 80 caracteres.'});changes.department=body.department.trim();}
+   if(body.tags!==undefined){if(!Array.isArray(body.tags)||body.tags.length>10||body.tags.some(t=>typeof t!=='string'||!/^[\p{L}\p{N} _-]{1,30}$/u.test(t)))return send(400,{error:'Use até 10 tags de 30 caracteres, com letras, números, espaços, hífen ou sublinhado.'});changes.tags=[...new Set(body.tags)];}
+   if(body.archived!==undefined){if(typeof body.archived!=='boolean')return send(400,{error:'Arquivo inválido.'});changes.archived=body.archived;}
+   if(rows[0].status==='closed'&&body.status!=='closed'){changes.closed_at=null;changes.monitoring_until=null;}
+
    if(body.status==='closed'&&rows[0].status!=='closed'){changes.closed_at=new Date().toISOString();changes.monitoring_until=new Date(Date.now()+90*86400000).toISOString();}
    const r=await call('/rest/v1/escuta_cases?id=eq.'+id,{method:'PATCH',data:changes});
    if(!r.ok)return send(503,{error:'Não foi possível atualizar o chamado.'});return send(200,{ok:true});
